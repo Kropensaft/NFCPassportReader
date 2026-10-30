@@ -9,52 +9,76 @@ import Foundation
 
 @available(iOS 13, macOS 10.15, *)
 public enum NFCViewDisplayMessage {
-    case requestPresentPassport
-    case authenticatingWithPassport(Int)
-    case readingDataGroupProgress(DataGroupId, Int)
-    case error(NFCPassportReaderError)
-    case activeAuthentication
-    case successfulRead
+  case requestPresentPassport
+  case authenticatingWithPassport(Int)
+  case readingDataGroupProgress(DataGroupId, Int)
+  case error(NFCPassportReaderError)
+  case activeAuthentication
+  case successfulRead
+
+  //TOKEN READING
+  case requestPresentToken
+  case authenticatingWithToken
+  case readingDataFile(Int)
+  case activeVerification
+  case signing
+  case successfulDataRead
+  case successfulSignature
 }
 
 @available(iOS 13, macOS 10.15, *)
 extension NFCViewDisplayMessage {
-    public var description: String {
-        switch self {
-            case .requestPresentPassport:
-                return "Hold your iPhone near an NFC enabled passport."
-            case .authenticatingWithPassport(let progress):
-                let progressString = handleProgress(percentualProgress: progress)
-                return "Authenticating with passport.....\n\n\(progressString)"
-            case .readingDataGroupProgress(let dataGroup, let progress):
-                let progressString = handleProgress(percentualProgress: progress)
-                return "Reading \(dataGroup).....\n\n\(progressString)"
-            case .error(let tagError):
-                switch tagError {
-                    case NFCPassportReaderError.TagNotValid:
-                        return "Tag not valid."
-                    case NFCPassportReaderError.MoreThanOneTagFound:
-                        return "More than 1 tags was found. Please present only 1 tag."
-                    case NFCPassportReaderError.ConnectionError:
-                        return "Connection error. Please try again."
-                    case NFCPassportReaderError.InvalidMRZKey:
-                        return "MRZ Key not valid for this document."
-                    case NFCPassportReaderError.ResponseError(let description, let sw1, let sw2):
-                        return "Sorry, there was a problem reading the passport. \(description) - (0x\(sw1), 0x\(sw2)"
-                    default:
-                        return "Sorry, there was a problem reading the passport. Please try again"
-                }
-            case .activeAuthentication:
-                return "Authenticating....."
-            case .successfulRead:
-                return "Passport read successfully"
-        }
+  public var description: String {
+    switch self {
+    // Passport
+    case .requestPresentPassport:
+      return "Hold your iPhone near an NFC enabled passport."
+    case .authenticatingWithPassport(let progress):
+      return "Authenticating with passport\n\n\(handleProgress(percentualProgress: progress))"
+    case .readingDataGroupProgress(let dataGroup, let progress):
+      return "Reading \(dataGroup)\n\n\(handleProgress(percentualProgress: progress))"
+    case .activeAuthentication:
+      return "Authenticating"
+    case .successfulRead:
+      return "Passport read successfully"
+
+    // Token
+    case .requestPresentToken:
+      return "Hold your iPhone near your signing card."
+    case .authenticatingWithToken:
+      return "Authenticating with card"
+    case .readingDataFile(let progress):
+      return "Reading certificate\n\n\(handleProgress(percentualProgress: progress))"
+    case .activeVerification:
+      return "Verifying PIN.."
+    case .successfulDataRead:
+      return "Data read successfully"
+    case .successfulSignature:
+      return "Signature successfully created"
+    case .signing:
+      return "Performing crypthographic operations on token"
+
+    case .error(let tagError):
+      switch tagError {
+      case .TagNotValid:
+        return "Tag not valid."
+      case .MoreThanOneTagFound:
+        return "More than 1 tag was found. Please present only 1 tag."
+      case .ConnectionError:
+        return "Connection error. Please try again."
+      case .InvalidMRZKey:
+        return "MRZ Key not valid for this document."
+      case .ResponseError(let description, let sw1, let sw2):
+        return
+          "There was a problem communicating with the card. \(description) (\(String(format: "%02X %02X", sw1, sw2)))"
+      default:
+        return "There was a problem reading the card. Please try again."
+      }
     }
-    
-    func handleProgress(percentualProgress: Int) -> String {
-        let p = (percentualProgress/20)
-        let full = String(repeating: "🟢 ", count: p)
-        let empty = String(repeating: "⚪️ ", count: 5-p)
-        return "\(full)\(empty)"
-    }
+  }
+
+  func handleProgress(percentualProgress: Int) -> String {
+    let p = min(max(percentualProgress, 0), 100) / 20
+    return String(repeating: "🟢 ", count: p) + String(repeating: "⚪️ ", count: 5 - p)
+  }
 }

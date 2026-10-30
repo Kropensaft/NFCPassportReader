@@ -12,6 +12,8 @@ import OSLog
 
     private var passport: NFCPassportModel = NFCPassportModel()
 
+    private var cardWork: ((TagReader) async throws -> Void)?
+
     private var readerSession: NFCTagReaderSession?
     private var currentlyReadingDataGroup: DataGroupId?
 
@@ -104,6 +106,29 @@ import OSLog
         self.nfcContinuation = continuation
       })
     }
+
+    public func readCard(
+      customDisplayMessage: ((NFCViewDisplayMessage) -> String?)? = nil,
+      _ work: @escaping (TagReader) async throws -> Void
+    ) async throws {
+
+      guard NFCTagReaderSession.readingAvailable else {
+        throw NFCPassportReaderError.NFCNotSupported
+      }
+
+      cardWork = work
+      nfcViewDisplayMessageHandler = customDisplayMessage
+
+      defer { cardWork = nil }
+
+      _ = try await withCheckedThrowingContinuation { (c: NFCCheckedContinuation) in
+        self.nfcContinuation = c
+        self.readerSession = NFCTagReaderSession(
+          pollingOption: [.iso14443], delegate: self, queue: nil)
+        self.updateReaderSessionMessage(alertMessage: .requestPresentToken)
+        self.readerSession?.begin()
+      }
+    }
   }
 
   @available(iOS 15, *)
@@ -181,8 +206,10 @@ import OSLog
           try await session.connect(to: tag)
 
           Logger.passportReader.debug("tagReaderSession:connected to tag - starting authentication")
+
+          let isCard = self.cardWork != nil
           self.updateReaderSessionMessage(
-            alertMessage: NFCViewDisplayMessage.authenticatingWithPassport(0))
+            alertMessage: isCard ? .authenticatingWithToken : .authenticatingWithPassport(0))
 
           let tagReader = TagReader(tag: passportTag)
 
@@ -190,14 +217,29 @@ import OSLog
             tagReader.overrideDataAmountToRead(newAmount: newAmount)
           }
 
+          tagReader.displayMessage = { [weak self] in
+            self?.updateReaderSessionMessage(alertMessage: $0)
+          }
+
           tagReader.progress = { [unowned self] (progress) in
-            if let dgId = self.currentlyReadingDataGroup {
+            if isCard {
+              self.updateReaderSessionMessage(alertMessage: .readingDataFile(progress))
+            } else if let dgId = self.currentlyReadingDataGroup {
               self.updateReaderSessionMessage(
                 alertMessage: NFCViewDisplayMessage.readingDataGroupProgress(dgId, progress))
             } else {
               self.updateReaderSessionMessage(
                 alertMessage: NFCViewDisplayMessage.authenticatingWithPassport(progress))
             }
+          }
+
+          if let work = self.cardWork {
+            try await work(tagReader)
+            self.shouldNotReportNextReaderSessionInvalidationErrorUserCanceled = true
+            self.readerSession?.invalidate()
+            nfcContinuation?.resume(returning: self.passport)
+            nfcContinuation = nil
+            return
           }
 
           let passportModel = try await self.startReading(tagReader: tagReader)
