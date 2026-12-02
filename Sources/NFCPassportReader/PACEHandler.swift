@@ -569,22 +569,34 @@ import OpenSSL
           "Failed to map nonce to get new generator params")
       }
 
-      // Initialize ephemeral parameters with parameters from the mapping key
+      // Configure the mapped group completely BEFORE it goes into an EVP_PKEY.
+      // OpenSSL 3 copies the EC_KEY when it is assigned to an EVP_PKEY, so any
+      // change made afterwards (as the original code did) is silently lost and
+      // the ephemeral key would be generated on the standard generator.
+      guard EC_GROUP_set_generator(group, newGenerater, order, cofactor) == 1,
+        EC_GROUP_check(group, nil) == 1
+      else {
+        throw PACEHandlerError.ECDHKeyAgreementError("Unable to set mapped generator")
+      }
+
+      // The group still carries the standard curve's name; exported by name it
+      // would mean the standard generator again. Mark it as an explicit curve.
+      EC_GROUP_set_curve_name(group, NID_undef)
+      EC_GROUP_set_asn1_flag(group, OPENSSL_EC_EXPLICIT_CURVE)
+
+      guard let ephemeral_key = EC_KEY_new() else {
+        throw PACEHandlerError.ECDHKeyAgreementError("Unable to create ephemeral EC key")
+      }
+      defer { EC_KEY_free(ephemeral_key) }
+
+      guard EC_KEY_set_group(ephemeral_key, group) == 1 else {
+        throw PACEHandlerError.ECDHKeyAgreementError("Unable to set mapped group")
+      }
+
       guard let ephemeralParams = EVP_PKEY_new() else {
         throw PACEHandlerError.ECDHKeyAgreementError("Unable to create ephemeral params")
       }
-
-      let ephemeral_key = EC_KEY_dup(ec_mapping_key)
-      defer { EC_KEY_free(ephemeral_key) }
-
-      // configure the new EC_KEY
-      guard EVP_PKEY_set1_EC_KEY(ephemeralParams, ephemeral_key) == 1,
-        EC_GROUP_set_generator(group, newGenerater, order, cofactor) == 1,
-        EC_GROUP_check(group, nil) == 1,
-        EC_KEY_set_group(ephemeral_key, group) == 1
-      else {
-        // Error
-
+      guard EVP_PKEY_set1_EC_KEY(ephemeralParams, ephemeral_key) == 1 else {
         EVP_PKEY_free(ephemeralParams)
         throw PACEHandlerError.ECDHKeyAgreementError("Unable to configure new ephemeral params")
       }
