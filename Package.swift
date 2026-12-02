@@ -13,9 +13,7 @@ let package = Package(
             targets: ["NFCPassportReader"]),
     ],
     dependencies: [
-        // Dependencies declare other packages that this package depends on.
-        // .package(url: /* package url */, from: "1.0.0"),
-//        .package(url: "https://github.com/krzyzanowskim/OpenSSL.git", .upToNextMinor(from: "1.1.1900")),
+        .package(url: "https://github.com/krzyzanowskim/OpenSSL.git", .upToNextMinor(from: "3.6.0000")),
 
     ],
     targets: [
@@ -23,9 +21,7 @@ let package = Package(
         // Targets can depend on other targets in this package, and on products in packages which this package depends on.
         .target(
             name: "NFCPassportReader",
-            dependencies: ["ReaderOpenSSL"]
+            dependencies: [.product(name:"OpenSSL", package: "OpenSSL")]
         ),
-        .binaryTarget(name: "ReaderOpenSSL", path: "./Sources/OpenSSL.xcframework")
-
     ]
 )
